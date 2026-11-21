@@ -79,6 +79,7 @@ class CheckoutController extends Controller
             'total_harga' => $total_bayar,
             'metode_pembayaran' => $request->metode_pembayaran,
             'status_pembayaran' => $request->metode_pembayaran === 'COD' ? 'cod' : 'pending',
+            'status_pesanan' => 'pending', // Status awal pesanan
         ]);
 
         // Pindahkan ke tabel order_items
@@ -107,14 +108,10 @@ class CheckoutController extends Controller
 
         // Jika Cashless (Midtrans)
         Config::$serverKey = config('midtrans.server_key');
-        Config::$isProduction = config('midtrans.is_production'); // Ini harusnya bernilai false
+        Config::$isProduction = config('midtrans.is_production'); // Harus false untuk Sandbox
         Config::$isSanitized = config('midtrans.is_sanitized');
         Config::$is3ds = config('midtrans.is_3ds');
-        // Hanya untuk pengembangan lokal
-        Config::$curlOptions = [
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_HTTPHEADER => [],
-        ];
+        
         // Trik agar tidak error SSL di Localhost
         Config::$curlOptions = [
             CURLOPT_SSL_VERIFYPEER => false,
@@ -147,7 +144,7 @@ class CheckoutController extends Controller
             $snapToken = Snap::getSnapToken($params);
             $pesanan_baru->update(['snap_token' => $snapToken]);
 
-            // JIKA BERHASIL, BARU HAPUS KERANJANG
+            // JIKA BERHASIL DAPAT TOKEN, BARU HAPUS KERANJANG
             DB::table('cart_items')->where('user_id', Auth::id())->whereIn('produk_id', $ids)->delete();
 
             // Kembalikan respon JSON berisi token untuk popup
@@ -172,6 +169,14 @@ class CheckoutController extends Controller
     public function sukses($id)
     {
         $order = Order::findOrFail($id);
+        
+        // === TRIK LOCALHOST TANPA NGROK ===
+        // Jika metode Cashless dan statusnya masih pending, ubah jadi 'paid' agar Admin bisa melihatnya
+        if ($order->metode_pembayaran == 'Cashless' && $order->status_pembayaran == 'pending') {
+            $order->update(['status_pembayaran' => 'paid']);
+        }
+        // ==================================
+
         return view('user.checkout.sukses', compact('order'));
     }
 

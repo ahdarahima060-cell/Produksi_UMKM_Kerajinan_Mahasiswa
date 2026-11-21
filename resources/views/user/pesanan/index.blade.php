@@ -27,10 +27,18 @@
             padding: 20px; margin-bottom: 20px;
         }
         .badge-status { padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+        
+        /* Warna Status Pembayaran */
         .bg-pending { background: #fff3cd; color: #856404; }
         .bg-paid { background: #d4edda; color: #155724; }
         .bg-cod { background: #cce5ff; color: #004085; }
         .bg-failed { background: #f8d7da; color: #721c24; }
+        
+        /* Warna Status Pesanan */
+        .bg-diproses { background: #cce5ff; color: #004085; }
+        .bg-dikirim { background: #e2d9f3; color: #432874; }
+        .bg-selesai { background: #d4edda; color: #155724; }
+        .bg-pending-order { background: #e2e3e5; color: #383d41; }
     </style>
 </head>
 <body>
@@ -47,18 +55,30 @@
 
         @forelse($orders as $order)
             <div class="card-order shadow-sm">
-                <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3 flex-wrap gap-2">
                     <div>
                         <span class="text-muted small">Nomor Invoice</span>
                         <h5 class="mb-0 fw-bold">INV-{{ $order->id }}-{{ $order->created_at->format('Ymd') }}</h5>
                     </div>
-                    <div>
+                    <div class="d-flex gap-2">
+                        <!-- BADGE STATUS PESANAN (Dari Admin) -->
+                        @if($order->status_pesanan == 'diproses')
+                            <span class="badge-status bg-diproses"><i class="fa-solid fa-gear fa-spin"></i> Sedang Diproses</span>
+                        @elseif($order->status_pesanan == 'dikirim')
+                            <span class="badge-status bg-dikirim"><i class="fa-solid fa-truck-fast"></i> Sedang Dikirim</span>
+                        @elseif($order->status_pesanan == 'selesai')
+                            <span class="badge-status bg-selesai"><i class="fa-solid fa-box-open"></i> Selesai</span>
+                        @else
+                            <span class="badge-status bg-pending-order"><i class="fa-solid fa-hourglass-half"></i> Menunggu Konfirmasi</span>
+                        @endif
+
+                        <!-- BADGE STATUS PEMBAYARAN -->
                         @if($order->status_pembayaran == 'paid')
                             <span class="badge-status bg-paid"><i class="fa-solid fa-check-circle"></i> Lunas</span>
                         @elseif($order->status_pembayaran == 'cod')
                             <span class="badge-status bg-cod"><i class="fa-solid fa-money-bill-wave"></i> COD</span>
                         @elseif($order->status_pembayaran == 'pending')
-                            <span class="badge-status bg-pending"><i class="fa-solid fa-clock"></i> Pending</span>
+                            <span class="badge-status bg-pending"><i class="fa-solid fa-clock"></i> Belum Dibayar</span>
                         @else
                             <span class="badge-status bg-failed"><i class="fa-solid fa-times-circle"></i> Gagal</span>
                         @endif

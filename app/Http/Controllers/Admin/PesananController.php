@@ -22,4 +22,19 @@ class PesananController extends Controller
         $pesanan = Order::with(['user', 'items'])->findOrFail($id);
         return view('admin.pesanan.show', compact('pesanan'));
     }
+
+        // Fungsi untuk mengubah status pesanan
+    public function updateStatus(Request $request, $id)
+    {
+        $request->validate([
+            'status_pesanan' => 'required|in:pending,diproses,dikirim,selesai'
+        ]);
+
+        $order = Order::findOrFail($id);
+        $order->update([
+            'status_pesanan' => $request->status_pesanan
+        ]);
+
+        return redirect()->back()->with('success', 'Status pesanan berhasil diperbarui!');
+    }
 }
