@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Detail Pesanan - Admin Ruang Karya</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
     <style>
         body { background-color: #f7f5ef; font-family: Arial, sans-serif; }
         .navbar-admin { background-color: #315b46; padding: 15px 5%; color: white; display: flex; justify-content: space-between; align-items: center; }
@@ -81,7 +82,8 @@
                             @foreach($pesanan->items as $item)
                             <li class="list-group-item d-flex justify-content-between align-items-center px-0">
                                 <div>
-                                    <h6 class="mb-0 fw-bold">{{ $item->produksi->produk->nama_produk ?? 'Produk' }}</h6>
+                                    <!-- PERBAIKAN: Memanggil relasi produk, bukan produksi->produk -->
+                                    <h6 class="mb-0 fw-bold">{{ $item->produk->nama_produk ?? 'Produk' }}</h6>
                                     <small class="text-muted">{{ $item->jumlah_beli }} x Rp {{ number_format($item->harga_satuan, 0, ',', '.') }}</small>
                                 </div>
                                 <span class="fw-bold text-success">Rp {{ number_format($item->jumlah_beli * $item->harga_satuan, 0, ',', '.') }}</span>

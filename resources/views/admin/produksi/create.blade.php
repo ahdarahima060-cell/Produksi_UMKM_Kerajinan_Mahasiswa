@@ -1,81 +1,65 @@
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Tambah Produksi | Ruang Karya</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Catat Produksi Baru - Admin</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
-        body { background: #f7f5ef; color: #26352d; font-family: Arial, sans-serif; }
-        .header { background: #315c49; color: white; padding: 24px; }
-        .form-card { background: white; border: 1px solid #e9e9e1; border-radius: 12px; padding: 28px; }
-        .btn-green { background: #315c49; color: white; }
-        .btn-green:hover { background: #254635; color: white; }
+        body { background-color: #f7f5ef; font-family: Arial, sans-serif; }
+        .navbar-admin { background-color: #315b46; padding: 15px 5%; color: white; display: flex; justify-content: space-between; align-items: center; }
+        .container { margin-top: 40px; max-width: 700px; }
+        .card { border-radius: 12px; border: 1px solid #e5e9e1; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        .form-label { font-weight: bold; color: #315b46; }
+        .btn-green { background-color: #315b46; color: white; }
+        .btn-green:hover { background-color: #244535; color: white; }
     </style>
 </head>
 <body>
-<header class="header">
-    <h3>Ruang Karya</h3>
-    <p class="mb-0">Pencatatan Produksi Kerajinan</p>
-</header>
 
-<main class="container py-4">
-    <h2 class="fw-bold">Tambah Produksi</h2>
-    <p class="text-secondary mb-4">Masukkan hasil produksi yang telah dibuat.</p>
-
-    <div class="form-card">
-        @if ($errors->any())
-            <div class="alert alert-danger">
-                <ul class="mb-0">
-                    @foreach ($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            </div>
-        @endif
-
-        <form action="{{ route('admin.produksi.store') }}" method="POST">
-            @csrf
-
-            <div class="mb-3">
-                <label for="produk_id" class="form-label">Pilih Produk</label>
-                <select name="produk_id" id="produk_id" class="form-select" required>
-                    <option value="">-- Pilih produk --</option>
-                    @foreach ($produks as $produk)
-                        <option value="{{ $produk->id }}"
-                            {{ old('produk_id') == $produk->id ? 'selected' : '' }}>
-                            {{ $produk->nama_produk }}
-                        </option>
-                    @endforeach
-                </select>
-                @if ($produks->isEmpty())
-                    <small class="text-danger">Belum ada produk. Tambahkan produk terlebih dahulu.</small>
-                @endif
-            </div>
-
-            <div class="mb-3">
-                <label for="jumlah_produksi" class="form-label">Jumlah Produksi (buah)</label>
-                <input type="number" name="jumlah_produksi" id="jumlah_produksi"
-                       class="form-control" min="1" value="{{ old('jumlah_produksi') }}" required>
-            </div>
-
-            <div class="mb-3">
-                <label for="tanggal_produksi" class="form-label">Tanggal Produksi</label>
-                <input type="date" name="tanggal_produksi" id="tanggal_produksi"
-                       class="form-control" value="{{ old('tanggal_produksi') }}" required>
-            </div>
-
-            <div class="mb-3">
-                <label for="keterangan" class="form-label">Keterangan</label>
-                <textarea name="keterangan" id="keterangan" class="form-control"
-                          rows="3">{{ old('keterangan') }}</textarea>
-            </div>
-
-            <button type="submit" class="btn btn-green">Simpan Produksi</button>
-            <a href="{{ route('admin.produksi.index') }}" class="btn btn-outline-secondary">Batal</a>
-        </form>
+    <div class="navbar-admin">
+        <h4 class="mb-0"><i class="fa-solid fa-leaf me-2"></i>Ruang Karya - Admin</h4>
+        <a href="{{ route('admin.produksi.index') }}" class="btn btn-light btn-sm fw-bold text-success">&larr; Kembali ke Laporan</a>
     </div>
-</main>
+
+    <div class="container">
+        <h3 class="mb-4" style="color: #315b46; font-weight: bold;">Form Catat Produksi Baru</h3>
+
+        <div class="card">
+            <div class="card-body p-4">
+                <form action="{{ route('admin.produksi.store') }}" method="POST">
+                    @csrf
+
+                    <div class="mb-3">
+                        <label class="form-label">Pilih Produk yang Dibuat</label>
+                        <select name="produk_id" class="form-select" required>
+                            <option value="">-- Pilih Produk --</option>
+                            @foreach($produks as $produk)
+                                <option value="{{ $produk->id }}">{{ $produk->nama_produk }} (Stok saat ini: {{ $produk->stok }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Jumlah Produksi (Unit)</label>
+                        <input type="number" name="jumlah_produksi" class="form-control" placeholder="Contoh: 10" min="1" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Tanggal Produksi</label>
+                        <input type="date" name="tanggal_produksi" class="form-control" value="{{ date('Y-m-d') }}" required>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label">Keterangan (Opsional)</label>
+                        <textarea name="keterangan" class="form-control" rows="3" placeholder="Contoh: Produksi batch pertama bulan ini"></textarea>
+                    </div>
+
+                    <button type="submit" class="btn btn-green w-100 py-2"><i class="fa-solid fa-save me-1"></i> Simpan Pencatatan</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
 </body>
 </html>
