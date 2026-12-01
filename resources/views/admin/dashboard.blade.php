@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="id">
 
@@ -378,10 +377,12 @@
             Produksi & Penjualan
         </a>
 
-        <div class="menu-link">
+        <!-- PERBAIKAN: Mengubah div menjadi tag <a> agar bisa diklik -->
+        <a href="{{ route('admin.stok.index') }}"
+            class="menu-link {{ request()->routeIs('admin.stok.*') ? 'active' : '' }}">
             <i class="fa-solid fa-boxes-stacked"></i>
             Stok Otomatis
-        </div>
+        </a>
 
         <form action="{{ route('logout') }}" method="POST">
             @csrf
