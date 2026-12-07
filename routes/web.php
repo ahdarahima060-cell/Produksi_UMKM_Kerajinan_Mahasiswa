@@ -33,8 +33,8 @@ Route::prefix('admin')
     ->middleware(['auth', 'role:admin'])
     ->group(function () {
         
-        // Dashboard Admin
-        Route::view('/dashboard', 'admin.dashboard')->name('dashboard');
+        // PERBAIKAN: Menggunakan Controller agar data statistik dan grafik muncul
+        Route::get('/dashboard', [\App\Http\Controllers\Admin\DashboardController::class, 'index'])->name('dashboard');
 
         // Kelola Produk & Produksi
         Route::resource('produk', \App\Http\Controllers\Admin\ProdukController::class);
