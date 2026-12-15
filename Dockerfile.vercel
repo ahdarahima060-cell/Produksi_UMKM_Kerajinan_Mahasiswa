@@ -14,6 +14,15 @@ FROM dunglas/frankenphp:1-php8.5-bookworm
 
 WORKDIR /app
 
+# Menyiapkan sertifikat SSL untuk koneksi TiDB
+RUN apt-get update && apt-get install -y ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY isrgrootx1.pem /usr/local/share/ca-certificates/tidb-root-ca.crt
+
+RUN update-ca-certificates
+
+# Ekstensi PHP
 RUN install-php-extensions \
     pdo_mysql \
     mbstring \
@@ -38,6 +47,7 @@ COPY . .
 
 COPY --from=frontend /app/public/build ./public/build
 
+# Membuat symbolic link storage di dalam container
 RUN rm -rf public/storage \
     && php artisan storage:link
 
