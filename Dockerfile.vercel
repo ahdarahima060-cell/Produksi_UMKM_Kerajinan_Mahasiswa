@@ -1,0 +1,60 @@
+
+FROM node:24-bookworm-slim AS frontend
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+RUN npm run build
+
+
+FROM dunglas/frankenphp:1-php8.5-bookworm
+
+WORKDIR /app
+
+RUN install-php-extensions \
+    pdo_mysql \
+    mbstring \
+    intl \
+    gd \
+    zip \
+    bcmath \
+    opcache
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+COPY composer.json composer.lock ./
+
+RUN composer install \
+    --no-dev \
+    --no-interaction \
+    --prefer-dist \
+    --optimize-autoloader \
+    --no-scripts
+
+COPY . .
+
+COPY --from=frontend /app/public/build ./public/build
+
+RUN rm -rf public/storage \
+    && php artisan storage:link
+
+RUN php artisan package:discover --ansi \
+    && mkdir -p storage/framework/cache \
+       storage/framework/sessions \
+       storage/framework/views \
+       storage/logs \
+       bootstrap/cache \
+    && chmod -R 775 storage bootstrap/cache
+
+COPY Caddyfile /etc/caddy/Caddyfile
+
+ENV APP_ENV=production
+ENV APP_DEBUG=false
+ENV PORT=8080
+
+EXPOSE 8080
+
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]
