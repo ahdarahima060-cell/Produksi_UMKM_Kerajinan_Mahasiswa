@@ -10,19 +10,42 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Midtrans\Config;
 use Midtrans\Snap;
+use Midtrans\Notification;
 
 class CheckoutController extends Controller
 {
+    /**
+     * Konfigurasi Midtrans.
+     */
+    private function configureMidtrans(): void
+    {
+        Config::$serverKey = config('midtrans.server_key');
+        Config::$isProduction = (bool) config('midtrans.is_production', false);
+        Config::$isSanitized = config('midtrans.is_sanitized', true);
+        Config::$is3ds = config('midtrans.is_3ds', true);
+    }
+
     // 1. Menampilkan halaman checkout
     public function index(Request $request)
     {
         $selectedIds = $request->query('items');
 
         if (empty($selectedIds)) {
-            return redirect()->route('user.keranjang.index')->with('error', 'Pilih minimal satu produk untuk di-checkout.');
+            return redirect()
+                ->route('user.keranjang.index')
+                ->with('error', 'Pilih minimal satu produk untuk di-checkout.');
         }
 
-        $ids = explode(',', $selectedIds);
+        $ids = array_filter(
+            array_unique(explode(',', $selectedIds)),
+            fn ($id) => ctype_digit($id)
+        );
+
+        if (empty($ids)) {
+            return redirect()
+                ->route('user.keranjang.index')
+                ->with('error', 'Produk yang dipilih tidak valid.');
+        }
 
         $keranjang = DB::table('cart_items')
             ->join('produks', 'cart_items.produk_id', '=', 'produks.id')
@@ -37,15 +60,26 @@ class CheckoutController extends Controller
             )
             ->get();
 
+        if ($keranjang->isEmpty()) {
+            return redirect()
+                ->route('user.keranjang.index')
+                ->with('error', 'Produk yang dipilih tidak ditemukan di keranjang.');
+        }
+
         $total_bayar = 0;
+
         foreach ($keranjang as $item) {
             $total_bayar += $item->harga * $item->jumlah;
         }
 
-        return view('user.checkout.index', compact('keranjang', 'total_bayar', 'selectedIds'));
+        return view('user.checkout.index', compact(
+            'keranjang',
+            'total_bayar',
+            'selectedIds'
+        ));
     }
 
-    // 2. Menyimpan pesanan & Memproses Pembayaran (Mode AJAX/JSON)
+    // 2. Menyimpan pesanan dan memproses pembayaran
     public function simpan_pesanan(Request $request)
     {
         $request->validate([
@@ -56,160 +90,222 @@ class CheckoutController extends Controller
             'metode_pembayaran' => 'required|in:Cashless,COD',
         ]);
 
-        $ids = explode(',', $request->selected_items);
+        $ids = array_filter(
+            array_unique(explode(',', $request->selected_items)),
+            fn ($id) => ctype_digit($id)
+        );
+
+        if (empty($ids)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Produk yang dipilih tidak valid.',
+            ], 422);
+        }
 
         $keranjang = DB::table('cart_items')
             ->join('produks', 'cart_items.produk_id', '=', 'produks.id')
             ->where('cart_items.user_id', Auth::id())
             ->whereIn('produks.id', $ids)
-            ->select('produks.id as produk_id', 'produks.nama_produk', 'produks.harga', 'cart_items.jumlah')
+            ->select(
+                'produks.id as produk_id',
+                'produks.nama_produk',
+                'produks.harga',
+                'cart_items.jumlah'
+            )
             ->get();
 
+        if ($keranjang->isEmpty()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Keranjang kosong atau produk tidak ditemukan.',
+            ], 422);
+        }
+
         $total_bayar = 0;
+
         foreach ($keranjang as $item) {
             $total_bayar += $item->harga * $item->jumlah;
         }
 
-        // Simpan ke tabel orders
-        $pesanan_baru = Order::create([
-            'user_id' => Auth::id(),
-            'nama_penerima' => $request->nama_penerima,
-            'no_telepon' => $request->no_telepon,
-            'alamat_pengiriman' => $request->alamat_pengiriman,
-            'total_harga' => $total_bayar,
-            'metode_pembayaran' => $request->metode_pembayaran,
-            'status_pembayaran' => $request->metode_pembayaran === 'COD' ? 'cod' : 'pending',
-            'status_pesanan' => 'pending', // Status awal pesanan
-        ]);
-
-        // Pindahkan ke tabel order_items
-        foreach ($keranjang as $item) {
-            OrderItem::create([
-                'order_id' => $pesanan_baru->id,
-                'produksi_id' => $item->produk_id,
-                'jumlah_beli' => $item->jumlah,
-                'harga_satuan' => $item->harga,
+        // Membuat pesanan dan detail pesanan.
+        $pesanan_baru = DB::transaction(function () use (
+            $request,
+            $keranjang,
+            $total_bayar
+        ) {
+            $order = Order::create([
+                'user_id' => Auth::id(),
+                'nama_penerima' => $request->nama_penerima,
+                'no_telepon' => $request->no_telepon,
+                'alamat_pengiriman' => $request->alamat_pengiriman,
+                'total_harga' => $total_bayar,
+                'metode_pembayaran' => $request->metode_pembayaran,
+                'status_pembayaran' => $request->metode_pembayaran === 'COD'
+                    ? 'cod'
+                    : 'pending',
+                'status_pesanan' => 'pending',
             ]);
-        }
 
-        // ================= LOGIKA PEMBAYARAN =================
+            foreach ($keranjang as $item) {
+                OrderItem::create([
+                    'order_id' => $order->id,
+                    'produksi_id' => $item->produk_id,
+                    'jumlah_beli' => $item->jumlah,
+                    'harga_satuan' => $item->harga,
+                ]);
+            }
 
-        // Jika COD
+            return $order;
+        });
+
+        // Pembayaran COD.
         if ($request->metode_pembayaran === 'COD') {
-            // Hapus keranjang karena pesanan sudah dibuat
-            DB::table('cart_items')->where('user_id', Auth::id())->whereIn('produk_id', $ids)->delete();
+            DB::table('cart_items')
+                ->where('user_id', Auth::id())
+                ->whereIn('produk_id', $ids)
+                ->delete();
 
-            // Kembalikan respon JSON redirect ke halaman sukses
             return response()->json([
                 'status' => 'success',
-                'redirect' => route('user.checkout.sukses', $pesanan_baru->id)
+                'redirect' => route(
+                    'user.checkout.sukses',
+                    $pesanan_baru->id
+                ),
             ]);
         }
 
-        // Jika Cashless (Midtrans)
-        Config::$serverKey = config('midtrans.server_key');
-        Config::$isProduction = config('midtrans.is_production'); // Harus false untuk Sandbox
-        Config::$isSanitized = config('midtrans.is_sanitized');
-        Config::$is3ds = config('midtrans.is_3ds');
-        
-        // Trik agar tidak error SSL di Localhost
-        Config::$curlOptions = [
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_HTTPHEADER => [],
-        ];
-
-        $item_details = [];
-        foreach ($keranjang as $item) {
-            $item_details[] = [
-                'id' => (string) $item->produk_id,
-                'price' => (int) $item->harga,
-                'quantity' => (int) $item->jumlah,
-                'name' => substr($item->nama_produk, 0, 50),
-            ];
-        }
-
-        $params = [
-            'transaction_details' => [
-                'order_id' => $pesanan_baru->id . '-' . time(),
-                'gross_amount' => (int) $total_bayar,
-            ],
-            'item_details' => $item_details,
-            'customer_details' => [
-                'first_name' => $request->nama_penerima,
-                'phone' => $request->no_telepon,
-            ],
-        ];
-
+        // Pembayaran Cashless menggunakan Midtrans.
         try {
+            $this->configureMidtrans();
+
+            $item_details = [];
+
+            foreach ($keranjang as $item) {
+                $item_details[] = [
+                    'id' => (string) $item->produk_id,
+                    'price' => (int) $item->harga,
+                    'quantity' => (int) $item->jumlah,
+                    'name' => substr($item->nama_produk, 0, 50),
+                ];
+            }
+
+            $params = [
+                'transaction_details' => [
+                    'order_id' => $pesanan_baru->id . '-' . time(),
+                    'gross_amount' => (int) $total_bayar,
+                ],
+                'item_details' => $item_details,
+                'customer_details' => [
+                    'first_name' => $request->nama_penerima,
+                    'phone' => $request->no_telepon,
+                ],
+            ];
+
             $snapToken = Snap::getSnapToken($params);
-            $pesanan_baru->update(['snap_token' => $snapToken]);
 
-            // JIKA BERHASIL DAPAT TOKEN, BARU HAPUS KERANJANG
-            DB::table('cart_items')->where('user_id', Auth::id())->whereIn('produk_id', $ids)->delete();
+            $pesanan_baru->update([
+                'snap_token' => $snapToken,
+            ]);
 
-            // Kembalikan respon JSON berisi token untuk popup
+            // Keranjang dihapus setelah token berhasil dibuat.
+            DB::table('cart_items')
+                ->where('user_id', Auth::id())
+                ->whereIn('produk_id', $ids)
+                ->delete();
+
             return response()->json([
                 'status' => 'success',
                 'snap_token' => $snapToken,
-                'order_id' => $pesanan_baru->id
+                'order_id' => $pesanan_baru->id,
             ]);
-        } catch (\Exception $e) {
-            // JIKA GAGAL, BATALKAN PESANAN AGAR TIDAK MASUK DATABASE
-            $pesanan_baru->items()->delete();
-            $pesanan_baru->delete();
+
+        } catch (\Throwable $e) {
+            // Hapus pesanan yang gagal dibuatkan token.
+            DB::transaction(function () use ($pesanan_baru) {
+                $pesanan_baru->items()->delete();
+                $pesanan_baru->delete();
+            });
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal terhubung ke Midtrans: ' . $e->getMessage()
+                'message' => 'Gagal terhubung ke Midtrans: ' . $e->getMessage(),
             ], 500);
         }
     }
 
-    // 3. Halaman Pesanan Berhasil
+    // 3. Halaman pesanan berhasil
     public function sukses($id)
     {
         $order = Order::findOrFail($id);
-        
-        // === TRIK LOCALHOST TANPA NGROK ===
-        // Jika metode Cashless dan statusnya masih pending, ubah jadi 'paid' agar Admin bisa melihatnya
-        if ($order->metode_pembayaran == 'Cashless' && $order->status_pembayaran == 'pending') {
-            $order->update(['status_pembayaran' => 'paid']);
-        }
-        // ==================================
+
+        // Jangan mengubah status pembayaran di sini.
+        // Status paid hanya boleh diberikan setelah webhook Midtrans
+        // mengonfirmasi pembayaran.
 
         return view('user.checkout.sukses', compact('order'));
     }
 
-    // 4. Menangani Webhook (Notifikasi dari Midtrans)
+    // 4. Menangani webhook / notifikasi pembayaran Midtrans
     public function handleWebhook(Request $request)
     {
-        $notif = new \Midtrans\Notification();
+        try {
+            $this->configureMidtrans();
 
-        $transaction = $notif->transaction_status;
-        $order_id_midtrans = $notif->order_id;
-        $fraud = $notif->fraud_status;
+            // SDK Midtrans memvalidasi signature notifikasi.
+            $notif = new Notification();
 
-        $order_id = explode('-', $order_id_midtrans)[0];
-        $order = Order::find($order_id);
+            $transaction = $notif->transaction_status;
+            $order_id_midtrans = $notif->order_id;
+            $fraud = $notif->fraud_status ?? null;
 
-        if (!$order) return response()->json(['message' => 'Order not found'], 404);
+            // Order ID Midtrans menggunakan format: ID-WAKTU.
+            $order_id = explode('-', $order_id_midtrans)[0];
 
-        if ($transaction == 'capture') {
-            if ($fraud == 'challenge') {
-                $order->update(['status_pembayaran' => 'challenge']);
-            } else if ($fraud == 'accept') {
-                $order->update(['status_pembayaran' => 'paid']);
+            $order = Order::find($order_id);
+
+            if (!$order) {
+                return response()->json([
+                    'message' => 'Order not found',
+                ], 404);
             }
-        } else if ($transaction == 'settlement') {
-            $order->update(['status_pembayaran' => 'paid']);
-        } else if ($transaction == 'pending') {
-            $order->update(['status_pembayaran' => 'pending']);
-        } else if ($transaction == 'deny' || $transaction == 'cancel') {
-            $order->update(['status_pembayaran' => 'failed']);
-        } else if ($transaction == 'expire') {
-            $order->update(['status_pembayaran' => 'expired']);
-        }
 
-        return response()->json(['message' => 'Webhook received']);
+            // Perbarui status sesuai hasil notifikasi Midtrans.
+            if ($transaction === 'capture') {
+                if ($fraud === 'challenge') {
+                    $order->update([
+                        'status_pembayaran' => 'challenge',
+                    ]);
+                } elseif ($fraud === 'accept') {
+                    $order->update([
+                        'status_pembayaran' => 'paid',
+                    ]);
+                }
+            } elseif ($transaction === 'settlement') {
+                $order->update([
+                    'status_pembayaran' => 'paid',
+                ]);
+            } elseif ($transaction === 'pending') {
+                $order->update([
+                    'status_pembayaran' => 'pending',
+                ]);
+            } elseif (in_array($transaction, ['deny', 'cancel'])) {
+                $order->update([
+                    'status_pembayaran' => 'failed',
+                ]);
+            } elseif ($transaction === 'expire') {
+                $order->update([
+                    'status_pembayaran' => 'expired',
+                ]);
+            }
+
+            return response()->json([
+                'message' => 'Webhook received',
+            ]);
+
+        } catch (\Throwable $e) {
+            return response()->json([
+                'message' => 'Webhook processing failed',
+            ], 500);
+        }
     }
 }
